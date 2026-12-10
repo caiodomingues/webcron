@@ -9,6 +9,12 @@ const isValidSchedule = (cron: string, timezone?: string) => {
   }
 };
 
+export const jobListQuerySchema = z.object({
+  status: z.enum(["scheduled", "running", "failed"]).optional(),
+});
+
+export type JobListQuery = z.infer<typeof jobListQuerySchema>;
+
 export const jobSchema = z
   .object({
     callback: z.url({ protocol: /^https?$/ }),

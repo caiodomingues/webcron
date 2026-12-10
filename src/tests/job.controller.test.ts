@@ -74,6 +74,24 @@ describe("Job API", () => {
     expect(res.status).toBe(409);
   });
 
+  it("gets a job by id, and 404s for an unknown one", async () => {
+    const { body } = await request(app).post("/").send({ callback, recurrency: 60 });
+    const res = await request(app).get(`/${body.job.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.job).toEqual(body.job);
+    expect((await request(app).get("/unknown")).status).toBe(404);
+  });
+
+  it("lists jobs, optionally filtered by status", async () => {
+    const { body } = await request(app).post("/").send({ callback, recurrency: 60 });
+    const all = await request(app).get("/");
+    expect(all.status).toBe(200);
+    expect(all.body.jobs.map((j: { id: string }) => j.id)).toContain(body.job.id);
+    const failed = await request(app).get("/?status=failed");
+    expect(failed.body.jobs).toEqual([]);
+    expect((await request(app).get("/?status=bogus")).status).toBe(422);
+  });
+
   it("returns a JSON 404 for unknown routes", async () => {
     const res = await request(app).get("/does/not/exist");
     expect(res.status).toBe(404);

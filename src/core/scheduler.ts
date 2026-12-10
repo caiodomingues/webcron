@@ -1,4 +1,4 @@
-import { Job } from "../models/job";
+import { Job, JobStatus } from "../models/job";
 import { JobStore } from "./store";
 import { schedulerConfig } from "../config/scheduler";
 import logger from "../utils/log";
@@ -72,6 +72,11 @@ export class Scheduler {
     this.store.save(job);
     if (this.timer) this.tick();
     return "retried";
+  }
+
+  list(status?: JobStatus): Job[] {
+    const jobs = [...this.jobs.values()];
+    return status ? jobs.filter((job) => job.status === status) : jobs;
   }
 
   size(): number {

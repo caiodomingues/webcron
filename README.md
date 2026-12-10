@@ -73,6 +73,14 @@ Without `recurrency` or `cron`, the job runs once, immediately.
 
 Responds immediately with the created job, including its `id`.
 
+### List Jobs
+
+GET `/` — all jobs; filter with `?status=scheduled|running|failed`.
+
+### Get a Job
+
+GET `/{jobId}` — status, run counters, `nextCall`, `previousCall` and `lastError`. `404` if unknown.
+
 ### Retry a Failed Job
 
 PUT `/{jobId}` — reschedules a failed job to run now. `404` if unknown, `409` if the job hasn't failed.

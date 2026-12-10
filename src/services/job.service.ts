@@ -1,4 +1,4 @@
-import { Job, IJob } from "../models/job";
+import { Job, IJob, JobStatus } from "../models/job";
 import { Scheduler, RetryResult } from "../core/scheduler";
 
 export class JobService {
@@ -6,6 +6,14 @@ export class JobService {
 
   addJob(jobData: IJob): Job {
     return this.scheduler.add(new Job(jobData));
+  }
+
+  listJobs(status?: JobStatus): Job[] {
+    return this.scheduler.list(status);
+  }
+
+  getJob(jobId: string): Job | undefined {
+    return this.scheduler.get(jobId);
   }
 
   retryJob(jobId: string): { result: RetryResult; job?: Job } {
