@@ -1,20 +1,57 @@
 # WebCron
 
-WebCron is a simple, easy to use, and powerful cron job scheduler through HTTP requests.
+WebCron is a simple, HTTP-based cron job scheduler. It allows you to schedule and manage jobs via RESTful endpoints, with jobs executed by making HTTP requests to your specified callback URLs.
 
-## Usage
+## Getting Started
 
-After cloning the repository and installing the dependencies, you can start using WebCron using Docker, there's a [Dockerfile](./Dockerfile) in the root of the repository, and a [docker-compose.yml](./docker-compose.yml) as well.
+### Prerequisites
+
+- [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
+- Or [Bun](https://bun.sh/) 1.x (if running locally)
+
+### Running with Docker
+
+Clone the repository and build the container:
 
 ```sh
-docker-compose up -d --build
+docker compose up -d --build
 ```
 
-Running the above command will start the WebCron (uses the port `3333` by default)
+The service will be available at [http://localhost:3333](http://localhost:3333) by default.
 
-### Creating a new job
+#### Environment Variables
 
-Since it's a simple HTTP request, you can create a new job by sending a POST request to `http://localhost:3333/` with the following body:
+Copy `.env.example` to `.env` to override defaults; Compose loads it automatically if present.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `3000` (`3333` in Docker) | HTTP port |
+| `SCHEDULER_TICK_MS` | `250` | How often due jobs are checked |
+| `CALLBACK_TIMEOUT_MS` | `10000` | A callback slower than this counts as a failure |
+| `FAILED_JOB_TTL_HOURS` | `24` | Failed jobs not retried within this window are discarded |
+| `LOG_LEVEL` | `info` | Pino log level |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `900000` / `100` | API rate limit |
+
+### Running Locally (Development)
+
+Install dependencies and start the server:
+
+```sh
+# Install dependencies
+bun install
+# Build the project
+bun run build
+# Start the server
+bun run start
+# For development (with hot reload):
+bun run dev
+```
+
+## API Usage
+
+### Create a Job
+
+POST `/` with JSON body:
 
 ```json
 {
@@ -27,36 +64,39 @@ Since it's a simple HTTP request, you can create a new job by sending a POST req
 }
 ```
 
-1. The callback is the URL that will be called when the job is executed (It will do a POST request in the URL).
-2. The recurrency (in seconds - leave it as zero to make a single request) of the job and the limit is the number of times the job will be executed before it's deleted (if it does have a recurrency greather than 0 and the limit is greather than 0 as well).
-3. The payload is the data that will be sent to the callback, it can be a object or a string, it will be converted to a JSON string.
+- `callback`: URL to POST when the job runs
+- `recurrency`: Interval in seconds (0 for one-time jobs). Recurring jobs first run one interval after creation; one-time jobs run immediately.
+- `limit`: Maximum number of runs for a recurring job (0 = unlimited)
+- `payload`: Data sent to the callback
 
-In the example above, the job will run 5 times, in 5 seconds, and will send the payload `{"hello": "world!"}` to the callback (which is the server itself, for testing purposes).
+Responds immediately with the created job, including its `id`.
 
-#### Testing the job
+### Retry a Failed Job
 
-You can test the job by using the WebCron route `/callback`, it will log the payload in the console.
+PUT `/{jobId}` — reschedules a failed job to run now. `404` if unknown, `409` if the job hasn't failed.
 
-### Retrying a failed job
+### Delete a Job
 
-Just do a PUT request to `http://localhost:3333/{job id}`:
+DELETE `/{jobId}` — `204` on success, `404` if unknown.
 
-### Deleting a job
+### Test Callback
 
-Just do a DELETE request to `http://localhost:3333/{job id}`:
+POST `/callback` — Logs the payload to the console (for testing)
 
-## Structure
+## How It Works
 
-WebCron works with Queue Managers, each one of them is responsible for their own queue(s). Every second, the core of WebCron will call the runner of each queue manager, which will execute the jobs of the queue (if any).
+- A single in-process scheduler checks for due jobs every `SCHEDULER_TICK_MS` and POSTs each job's payload to its callback.
+- A callback succeeds on any `2xx`. Anything else, a network error or a timeout marks the job as failed; failed jobs wait for a manual retry and are discarded after `FAILED_JOB_TTL_HOURS`.
+- Finished jobs (one-time, or recurring jobs that hit their `limit`) are removed.
+- Jobs live in memory: they don't survive a restart.
 
-Queues are automatically created when a new job is created, they sleep if there are any jobs and wake up when a new job is added. The queues will be deleted when there are no more jobs after a certain amount of time (default is 5 minutes).
+## Contributing
 
-Each queue does have a limit of jobs, if the limit is reached, the queue manager will take care of creating a new one. When jobs fail, they're added to the failed queue, each queue does have it own failed job.
+1. Fork and clone the repo
+2. Install dependencies
+3. Add tests for new features
+4. Open a pull request
 
-Failed jobs needs to be retried manually (by calling the PUT route), they will be added back to the available queue. If the failed job is not retried after 24h, it will be deleted from the failed queue.
+## License
 
-## Why I've created this?
-
-Because I didn't want to configure and use default cron jobs for a single task that runs one time a day, and I do have multiple systems running in different servers that require the job to be called in the same minute.
-
-Note that doesn't needs to be exactly in the same time, but a minute is a good compromise. Since this is web-based, it works, and it's easy to use as well.
+MIT

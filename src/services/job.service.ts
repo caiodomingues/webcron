@@ -1,20 +1,19 @@
 import { Job, IJob } from "../models/job";
-import { Manager } from "../core/manager";
+import { Scheduler, RetryResult } from "../core/scheduler";
 
 export class JobService {
-  constructor(private manager: Manager) {}
+  constructor(private scheduler: Scheduler) {}
 
-  async addJob(jobData: IJob): Promise<Job> {
-    const job = new Job(jobData);
-    await this.manager.addJob(job);
-    return job;
+  addJob(jobData: IJob): Job {
+    return this.scheduler.add(new Job(jobData));
   }
 
-  async retryJob(jobId: string): Promise<Job[]> {
-    return this.manager.retryJob(jobId) as Promise<Job[]>;
+  retryJob(jobId: string): { result: RetryResult; job?: Job } {
+    const result = this.scheduler.retry(jobId);
+    return { result, job: this.scheduler.get(jobId) };
   }
 
-  async removeJob(jobId: string): Promise<Job[]> {
-    return this.manager.removeJob(jobId) as Promise<Job[]>;
+  removeJob(jobId: string): boolean {
+    return this.scheduler.remove(jobId);
   }
 }

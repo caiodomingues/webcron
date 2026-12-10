@@ -1,5 +1,5 @@
 import dotenv from "dotenv";
-dotenv.config();
+dotenv.config({ quiet: true });
 
 import express from "express";
 import helmet from "helmet";
@@ -9,6 +9,7 @@ import rateLimit from "express-rate-limit";
 
 import logger from "../utils/log";
 import { errorResponse } from "../utils/errorResponse";
+import { AppError } from "../errors/AppError";
 
 import { container } from "../container";
 import { appConfig } from "../config/app";
@@ -17,7 +18,7 @@ import { rateLimitConfig } from "../config/rateLimit";
 
 import { registerRoutes } from "../start/routes";
 
-import { Manager } from "../core/manager";
+import { Scheduler } from "../core/scheduler";
 import { JobService } from "../services/job.service";
 import { HealthService } from "../services/health.service";
 import { CallbackService } from "../services/callback.service";
@@ -26,14 +27,11 @@ import { JobController } from "../controllers/job.controller";
 import { HealthController } from "../controllers/health.controller";
 import { CallbackController } from "../controllers/callback.controller";
 
-container.factory("manager", () => new Manager());
-container.factory("jobService", () => new JobService(container.resolve("manager")));
+container.factory("scheduler", () => new Scheduler());
+container.factory("jobService", () => new JobService(container.resolve("scheduler")));
 container.factory("healthService", () => new HealthService());
 container.factory("callbackService", () => new CallbackService());
-container.factory(
-  "jobController",
-  () => new JobController(container.resolve("jobService"))
-);
+container.factory("jobController", () => new JobController(container.resolve("jobService")));
 container.factory(
   "healthController",
   () => new HealthController(container.resolve("healthService"))
@@ -44,33 +42,29 @@ container.factory(
 );
 
 const app = express();
-const isTest = process.env.NODE_ENV === 'test';
+const isTest = process.env.NODE_ENV === "test";
 const config = isTest ? appTestConfig : appConfig;
-const limiter = rateLimit(rateLimitConfig);
 
 app.use(express.json());
 app.use(helmet(config.helmet));
 app.use(cors(config.cors));
-app.use(morgan("dev"));
-app.use(limiter);
+if (!isTest) {
+  app.use(morgan("dev"));
+  app.use(rateLimit(rateLimitConfig));
+}
 
 registerRoutes(app);
 
-app.use((_req, res) => {
-  res.status(404).send(errorResponse({
-    name: "NotFoundError",
-    message: "Resource not found",
-    status: 404
-  }));
+app.use(() => {
+  throw new AppError("Resource not found", 404);
 });
 
-app.use((err: unknown, _req: express.Request, res: express.Response) => {
-  logger.error({ err, stack: (err as Error)?.stack }, err instanceof Error ? err.message : "Unhandled error");
-  const response = errorResponse(err);
-  if (!response || typeof response !== 'object' || Array.isArray(response)) {
-    return res.status(500).json({ message: 'Unknown error', status: 500, type: 'UnknownError' });
+app.use(
+  (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const body = errorResponse(err);
+    if (body.status >= 500) logger.error({ err }, "Unhandled error");
+    res.status(body.status).json(body);
   }
-  res.status(response.status || 500).json(response);
-});
+);
 
 export { app };

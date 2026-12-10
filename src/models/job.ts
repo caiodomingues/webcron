@@ -1,65 +1,67 @@
 import { randomUUID } from "crypto";
 
 export interface IJob {
-  id?: string;
   callback: string;
   payload?: string | object;
   recurrency?: number;
   limit?: number;
-  queueId?: string;
 }
 
-interface IAnalytics {
-  success: boolean;
-}
+export type JobStatus = "scheduled" | "running" | "failed";
 
 export class Job {
-  public id: string;
-  public queueId: string | null;
-  public callback: string;
-  public payload?: string;
+  public readonly id: string;
+  public readonly callback: string;
+  public readonly payload?: string;
+  public readonly recurrency: number;
+  public readonly limit: number;
 
-  public scheduled: number;
-  public failed: number;
+  public status: JobStatus = "scheduled";
+  public scheduled = 0;
+  public failed = 0;
+  public previousCall: Date | null = null;
+  public nextCall: Date;
+  public lastError: string | null = null;
 
-  public previousCall: Date | null;
-  public nextCall: Date | null;
-  public recurrency: number;
-  public limit: number;
-
-  constructor({ id, callback, payload, recurrency = 0, limit = 0, queueId }: IJob) {
-    this.id = id ?? randomUUID();
+  constructor({ callback, payload, recurrency = 0, limit = 0 }: IJob, now = Date.now()) {
+    this.id = randomUUID();
     this.callback = callback;
     this.recurrency = recurrency;
     this.limit = limit;
-    this.queueId = queueId ?? null;
-    this.previousCall = null;
-    this.nextCall = null;
-    this.scheduled = 0;
-    this.failed = 0;
-    this.setNextCall();
+    this.nextCall = new Date(now + 1000 * recurrency);
     if (payload !== undefined) {
-      this.payload = Job.normalize(payload);
+      this.payload = typeof payload === "string" ? payload : JSON.stringify(payload);
     }
   }
 
-  setNextCall = () => {
-    this.previousCall = new Date();
-    this.nextCall = new Date(Date.now() + 1000 * this.recurrency);
-  };
+  isDue(now: number): boolean {
+    return this.status === "scheduled" && this.nextCall.getTime() <= now;
+  }
 
-  analytics = ({ success }: IAnalytics) => {
+  /** Returns true when the job should run again. */
+  recordSuccess(now: number): boolean {
     this.scheduled += 1;
-    if (!success) {
-      this.failed += 1;
+    this.previousCall = new Date(now);
+    this.lastError = null;
+    const limitReached = this.limit > 0 && this.scheduled >= this.limit;
+    if (this.recurrency > 0 && !limitReached) {
+      this.status = "scheduled";
+      this.nextCall = new Date(now + 1000 * this.recurrency);
+      return true;
     }
-  };
+    return false;
+  }
 
-  static normalize(payload: string | object): string {
-    if (typeof payload === "string") {
-      return payload;
-    } else {
-      return JSON.stringify(payload);
-    }
+  recordFailure(now: number, error: string): void {
+    this.scheduled += 1;
+    this.failed += 1;
+    this.previousCall = new Date(now);
+    this.lastError = error;
+    this.status = "failed";
+  }
+
+  reschedule(now: number): void {
+    this.status = "scheduled";
+    this.nextCall = new Date(now);
   }
 }

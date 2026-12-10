@@ -1,73 +1,64 @@
-import { app } from "../bin/app";
-import http from "http";
 import request from "supertest";
+import { app } from "../bin/app";
 
-describe("JobController (integration)", () => {
-  let server: http.Server;
-  let baseUrl: string;
+const callback = "http://127.0.0.1:1/never-called";
 
-  beforeAll((done) => {
-    process.env.NODE_ENV = "test";
-    server = app.listen(0, () => {
-      const address = server.address();
-      if (typeof address === "string" || address === null) throw new Error("No address");
-      baseUrl = `http://127.0.0.1:${address.port}`;
-      done();
-    });
-  });
-
-  afterAll((done) => {
-    server.close(done);
-  });
-
-  it("should create a job", async () => {
-    const res = await request(baseUrl)
-      .post("/jobs/")
-      .send({ callback: "https://example.com/callback" });
+describe("Job API", () => {
+  it("creates a job", async () => {
+    const res = await request(app).post("/").send({ callback });
     expect(res.status).toBe(200);
-    expect(res.body.job).toBeDefined();
-    expect(res.body.job.callback).toBe("https://example.com/callback");
-  }, 30000);
+    expect(res.body.job).toMatchObject({ callback, status: "scheduled", recurrency: 0, limit: 0 });
+  });
 
-  it("should create a job with payload and normalize it", async () => {
+  it("normalizes an object payload to a JSON string", async () => {
     const payload = { foo: "bar" };
-    const res = await request(baseUrl)
-      .post("/jobs/")
-      .send({ callback: "https://example.com/callback", payload });
+    const res = await request(app).post("/").send({ callback, payload });
     expect(res.status).toBe(200);
-    expect(res.body.job).toBeDefined();
     expect(res.body.job.payload).toBe(JSON.stringify(payload));
   });
 
-  it("should create a job with recurrency and limit", async () => {
-    const res = await request(baseUrl)
-      .post("/jobs/")
-      .send({ callback: "https://example.com/callback", recurrency: 10, limit: 5 });
+  it("accepts recurrency and limit", async () => {
+    const res = await request(app).post("/").send({ callback, recurrency: 10, limit: 5 });
     expect(res.status).toBe(200);
-    expect(res.body.job.recurrency).toBe(10);
-    expect(res.body.job.limit).toBe(5);
+    expect(res.body.job).toMatchObject({ recurrency: 10, limit: 5 });
   });
 
-  it("should return 422 for invalid callback url", async () => {
-    const res = await request(baseUrl).post("/jobs/").send({ callback: "notavalidurl" });
-    console.log("alo bodia", res.status, res.body);
+  it.each([
+    ["an invalid callback url", { callback: "notavalidurl" }],
+    ["a negative recurrency", { callback, recurrency: -1 }],
+    ["no body", undefined],
+  ])("returns 422 for %s", async (_label, body) => {
+    const res = await request(app).post("/").send(body);
     expect(res.status).toBe(422);
     expect(res.body).toHaveProperty("message", "Invalid request body");
   });
 
-  it("should return 404 when retrying a non-existent job", async () => {
-    const res = await request(baseUrl).put("/jobs/invalid-id");
-    expect(res.status).toBe(404);
+  it("returns a JSON 400 for malformed JSON", async () => {
+    const res = await request(app).post("/").set("Content-Type", "application/json").send("{bad");
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ status: 400 });
   });
 
-  it("should return 404 when removing a non-existent job", async () => {
-    const res = await request(baseUrl).delete("/jobs/invalid-id");
-    expect(res.status).toBe(404);
+  it("deletes an existing job, then 404s on the second delete", async () => {
+    const { body } = await request(app).post("/").send({ callback, recurrency: 60 });
+    expect((await request(app).delete(`/${body.job.id}`)).status).toBe(204);
+    expect((await request(app).delete(`/${body.job.id}`)).status).toBe(404);
   });
 
-  it("should return 422 for request without body", async () => {
-    const res = await request(baseUrl).post("/jobs/");
-    expect(res.status).toBe(422);
-    expect(res.body).toHaveProperty("message", "Invalid request body");
+  it("returns 404 when retrying or removing an unknown job", async () => {
+    expect((await request(app).put("/unknown")).status).toBe(404);
+    expect((await request(app).delete("/unknown")).status).toBe(404);
+  });
+
+  it("returns 409 when retrying a job that has not failed", async () => {
+    const { body } = await request(app).post("/").send({ callback, recurrency: 60 });
+    const res = await request(app).put(`/${body.job.id}`);
+    expect(res.status).toBe(409);
+  });
+
+  it("returns a JSON 404 for unknown routes", async () => {
+    const res = await request(app).get("/does/not/exist");
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ message: "Resource not found", status: 404, type: "AppError" });
   });
 });
