@@ -99,7 +99,12 @@ export class Scheduler {
       await response.body?.cancel();
       if (!response.ok) throw new Error(`Callback responded with HTTP ${response.status}`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message =
+        err instanceof Error && err.name === "TimeoutError"
+          ? `Callback timed out after ${this.callbackTimeoutMs}ms`
+          : err instanceof Error
+            ? err.message
+            : String(err);
       job.recordFailure(Date.now(), message);
       logger.warn({ jobId: job.id, err: message }, "Job failed, awaiting manual retry");
       return;

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Scheduler } from "../core/scheduler";
 import { Job } from "../models/job";
 import { CallbackSink, startCallbackSink, wait, waitFor } from "./helpers";
@@ -61,7 +62,7 @@ describe("Scheduler", () => {
     sink.setDelayMs(1000);
     const job = scheduler.add(new Job({ callback: sink.url }));
     await waitFor(() => job.status === "failed");
-    expect(job.lastError).toMatch(/timeout|aborted/i);
+    expect(job.lastError).toBe("Callback timed out after 200ms");
   });
 
   it("only retries failed jobs", () => {

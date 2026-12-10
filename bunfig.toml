@@ -1,1 +1,3 @@
-entrypoint = "src/index.ts"
+[test]
+root = "src"
+preload = ["./src/tests/setup.ts"]

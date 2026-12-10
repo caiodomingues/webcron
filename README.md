@@ -37,14 +37,11 @@ Copy `.env.example` to `.env` to override defaults; Compose loads it automatical
 Install dependencies and start the server:
 
 ```sh
-# Install dependencies
 bun install
-# Build the project
-bun run build
-# Start the server
-bun run start
-# For development (with hot reload):
-bun run dev
+bun run dev        # hot reload
+bun run start      # production
+bun test
+bun run typecheck && bun run lint
 ```
 
 ## API Usage
