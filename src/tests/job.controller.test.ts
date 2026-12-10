@@ -24,10 +24,27 @@ describe("Job API", () => {
     expect(res.body.job).toMatchObject({ recurrency: 10, limit: 5 });
   });
 
+  it("schedules a cron job at its next match in the given timezone", async () => {
+    const res = await request(app)
+      .post("/")
+      .send({ callback, cron: "0 9 * * *", timezone: "America/Sao_Paulo" });
+    expect(res.status).toBe(200);
+    const next = new Date(res.body.job.nextCall);
+    expect(next.getUTCHours()).toBe(12);
+    expect(next.getTime()).toBeGreaterThan(Date.now());
+    expect(next.getTime() - Date.now()).toBeLessThanOrEqual(24 * 60 * 60 * 1000);
+  });
+
   it.each([
     ["an invalid callback url", { callback: "notavalidurl" }],
     ["a negative recurrency", { callback, recurrency: -1 }],
     ["no body", undefined],
+    ["a non-http callback", { callback: "ftp://example.com/x" }],
+    ["both cron and recurrency", { callback, cron: "* * * * *", recurrency: 5 }],
+    ["an invalid cron expression", { callback, cron: "not a cron" }],
+    ["an unknown timezone", { callback, cron: "0 9 * * *", timezone: "Mars/Olympus" }],
+    ["a timezone without cron", { callback, timezone: "UTC" }],
+    ["a cron with no future run", { callback, cron: "0 0 1 1 * 2020" }],
   ])("returns 422 for %s", async (_label, body) => {
     const res = await request(app).post("/").send(body);
     expect(res.status).toBe(422);

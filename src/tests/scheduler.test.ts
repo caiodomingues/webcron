@@ -43,6 +43,12 @@ describe("Scheduler", () => {
     expect(sink.hits).toHaveLength(3);
   }, 10000);
 
+  it("runs a cron job on its schedule until the limit", async () => {
+    const job = scheduler.add(new Job({ callback: sink.url, cron: "* * * * * *", limit: 2 }));
+    await waitFor(() => !scheduler.get(job.id), 4000);
+    expect(sink.hits).toHaveLength(2);
+  }, 6000);
+
   it("stops calling back once a job is removed", async () => {
     const job = scheduler.add(new Job({ callback: sink.url, recurrency: 1 }));
     await waitFor(() => sink.hits.length === 1, 2000);

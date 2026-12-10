@@ -1,9 +1,12 @@
 import { randomUUID } from "crypto";
+import { Cron } from "croner";
 
 export interface IJob {
   callback: string;
   payload?: string | object;
   recurrency?: number;
+  cron?: string;
+  timezone?: string;
   limit?: number;
 }
 
@@ -14,6 +17,8 @@ export interface JobRecord {
   callback: string;
   payload?: string;
   recurrency: number;
+  cron?: string;
+  timezone?: string;
   limit: number;
   status: JobStatus;
   scheduled: number;
@@ -28,6 +33,8 @@ export class Job {
   public readonly callback: string;
   public readonly payload?: string;
   public readonly recurrency: number;
+  public readonly cron?: string;
+  public readonly timezone?: string;
   public readonly limit: number;
 
   public status: JobStatus = "scheduled";
@@ -37,12 +44,17 @@ export class Job {
   public nextCall: Date;
   public lastError: string | null = null;
 
-  constructor({ callback, payload, recurrency = 0, limit = 0 }: IJob, now = Date.now()) {
+  constructor(
+    { callback, payload, recurrency = 0, cron, timezone, limit = 0 }: IJob,
+    now = Date.now()
+  ) {
     this.id = randomUUID();
     this.callback = callback;
     this.recurrency = recurrency;
+    this.cron = cron;
+    this.timezone = timezone;
     this.limit = limit;
-    this.nextCall = new Date(now + 1000 * recurrency);
+    this.nextCall = this.nextAfter(now) ?? new Date(now);
     if (payload !== undefined) {
       this.payload = typeof payload === "string" ? payload : JSON.stringify(payload);
     }
@@ -63,6 +75,8 @@ export class Job {
       callback: this.callback,
       payload: this.payload,
       recurrency: this.recurrency,
+      cron: this.cron,
+      timezone: this.timezone,
       limit: this.limit,
       status: this.status,
       scheduled: this.scheduled,
@@ -83,12 +97,21 @@ export class Job {
     this.previousCall = new Date(now);
     this.lastError = null;
     const limitReached = this.limit > 0 && this.scheduled >= this.limit;
-    if (this.recurrency > 0 && !limitReached) {
+    const next = limitReached ? null : this.nextAfter(now);
+    if (next) {
       this.status = "scheduled";
-      this.nextCall = new Date(now + 1000 * this.recurrency);
+      this.nextCall = next;
       return true;
     }
     return false;
+  }
+
+  /** Next scheduled run after `now`, or null for a one-time job or an exhausted cron. */
+  private nextAfter(now: number): Date | null {
+    if (this.cron) {
+      return new Cron(this.cron, { paused: true, timezone: this.timezone }).nextRun(new Date(now));
+    }
+    return this.recurrency > 0 ? new Date(now + 1000 * this.recurrency) : null;
   }
 
   recordFailure(now: number, error: string): void {

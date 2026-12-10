@@ -62,9 +62,13 @@ POST `/` with JSON body:
 }
 ```
 
-- `callback`: URL to POST when the job runs
-- `recurrency`: Interval in seconds (0 for one-time jobs). Recurring jobs first run one interval after creation; one-time jobs run immediately.
-- `limit`: Maximum number of runs for a recurring job (0 = unlimited)
+- `callback`: `http(s)` URL to POST when the job runs
+- `recurrency`: Interval in seconds. Recurring jobs first run one interval after creation.
+- `cron`: Cron expression instead of `recurrency`, e.g. `"0 9 * * 1"` (5 fields, or 6 with seconds first)
+- `timezone`: IANA timezone for `cron` (default: server time), e.g. `"America/Sao_Paulo"`
+- `limit`: Maximum number of runs for a recurring or cron job (0 = unlimited)
+
+Without `recurrency` or `cron`, the job runs once, immediately.
 - `payload`: Data sent to the callback
 
 Responds immediately with the created job, including its `id`.
