@@ -1,20 +1,60 @@
 # WebCron
 
-WebCron is a simple, easy to use, and powerful cron job scheduler through HTTP requests.
+WebCron is a simple, HTTP-based cron job scheduler. It allows you to schedule and manage jobs via RESTful endpoints, with jobs executed by making HTTP requests to your specified callback URLs.
 
-## Usage
+## Getting Started
 
-After cloning the repository and installing the dependencies, you can start using WebCron using Docker, there's a [Dockerfile](./Dockerfile) in the root of the repository, and a [docker-compose.yml](./docker-compose.yml) as well.
+### Prerequisites
+
+- [Docker](https://www.docker.com/) and [Docker Compose](https://docs.docker.com/compose/)
+- Or [Bun](https://bun.sh/) 1.x (if running locally)
+
+### Running with Docker
+
+Clone the repository and build the container:
 
 ```sh
-docker-compose up -d --build
+docker compose up -d --build
 ```
 
-Running the above command will start the WebCron (uses the port `3333` by default)
+The service will be available at [http://localhost:3333](http://localhost:3333) by default.
 
-### Creating a new job
+#### Environment Variables
 
-Since it's a simple HTTP request, you can create a new job by sending a POST request to `http://localhost:3333/` with the following body:
+Copy `.env.example` to `.env` to override defaults; Compose loads it automatically if present.
+
+| Variable | Default | Description |
+|---|---|---|
+| `API_KEYS` | _(unset: API is open)_ | Comma-separated keys; job routes then require `Authorization: Bearer <key>` |
+| `PORT` | `3000` (`3333` in Docker) | HTTP port |
+| `SCHEDULER_TICK_MS` | `250` | How often due jobs are checked |
+| `CALLBACK_TIMEOUT_MS` | `10000` | A callback slower than this counts as a failure |
+| `FAILED_JOB_TTL_HOURS` | `24` | Failed jobs not retried within this window are discarded |
+| `DATABASE_PATH` | `data/webcron.db` (`/app/data/webcron.db` in Docker, on the `webcron-data` volume) | SQLite file |
+| `ALLOW_PRIVATE_CALLBACKS` | `false` | Allow callbacks to loopback/private/link-local addresses (needed for the local `/callback` test endpoint) |
+| `CALLBACK_SIGNING_SECRET` | _(unset)_ | Signs every callback (see below) |
+| `LOG_LEVEL` | `info` | Pino log level |
+| `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `900000` / `100` | API rate limit |
+
+### Running Locally (Development)
+
+Install dependencies and start the server:
+
+```sh
+bun install
+bun run dev        # hot reload
+bun run start      # production
+bun test
+bun run typecheck && bun run lint
+```
+
+## API Usage
+
+When `API_KEYS` is set, every job route requires `Authorization: Bearer <key>` (`401` otherwise). `/health` and `/callback` stay open.
+
+### Create a Job
+
+POST `/` with JSON body:
 
 ```json
 {
@@ -27,36 +67,70 @@ Since it's a simple HTTP request, you can create a new job by sending a POST req
 }
 ```
 
-1. The callback is the URL that will be called when the job is executed (It will do a POST request in the URL).
-2. The recurrency (in seconds - leave it as zero to make a single request) of the job and the limit is the number of times the job will be executed before it's deleted (if it does have a recurrency greather than 0 and the limit is greather than 0 as well).
-3. The payload is the data that will be sent to the callback, it can be a object or a string, it will be converted to a JSON string.
+> The example targets WebCron's own `/callback` test endpoint, which is a private address: run with `ALLOW_PRIVATE_CALLBACKS=true` to try it locally.
 
-In the example above, the job will run 5 times, in 5 seconds, and will send the payload `{"hello": "world!"}` to the callback (which is the server itself, for testing purposes).
+- `callback`: `http(s)` URL to POST when the job runs
+- `recurrency`: Interval in seconds. Recurring jobs first run one interval after creation.
+- `cron`: Cron expression instead of `recurrency`, e.g. `"0 9 * * 1"` (5 fields, or 6 with seconds first)
+- `timezone`: IANA timezone for `cron` (default: server time), e.g. `"America/Sao_Paulo"`
+- `limit`: Maximum number of runs for a recurring or cron job (0 = unlimited)
 
-#### Testing the job
+Without `recurrency` or `cron`, the job runs once, immediately.
+- `payload`: Data sent to the callback
 
-You can test the job by using the WebCron route `/callback`, it will log the payload in the console.
+Responds immediately with the created job, including its `id`.
 
-### Retrying a failed job
+### List Jobs
 
-Just do a PUT request to `http://localhost:3333/{job id}`:
+GET `/` — all jobs; filter with `?status=scheduled|running|failed`.
 
-### Deleting a job
+### Get a Job
 
-Just do a DELETE request to `http://localhost:3333/{job id}`:
+GET `/{jobId}` — status, run counters, `nextCall`, `previousCall` and `lastError`. `404` if unknown.
 
-## Structure
+### Retry a Failed Job
 
-WebCron works with Queue Managers, each one of them is responsible for their own queue(s). Every second, the core of WebCron will call the runner of each queue manager, which will execute the jobs of the queue (if any).
+PUT `/{jobId}` — reschedules a failed job to run now. `404` if unknown, `409` if the job hasn't failed.
 
-Queues are automatically created when a new job is created, they sleep if there are any jobs and wake up when a new job is added. The queues will be deleted when there are no more jobs after a certain amount of time (default is 5 minutes).
+### Delete a Job
 
-Each queue does have a limit of jobs, if the limit is reached, the queue manager will take care of creating a new one. When jobs fail, they're added to the failed queue, each queue does have it own failed job.
+DELETE `/{jobId}` — `204` on success, `404` if unknown.
 
-Failed jobs needs to be retried manually (by calling the PUT route), they will be added back to the available queue. If the failed job is not retried after 24h, it will be deleted from the failed queue.
+### Test Callback
 
-## Why I've created this?
+POST `/callback` — Accepts any JSON body, logs it and echoes it back (for testing)
 
-Because I didn't want to configure and use default cron jobs for a single task that runs one time a day, and I do have multiple systems running in different servers that require the job to be called in the same minute.
+### Verifying Callbacks
 
-Note that doesn't needs to be exactly in the same time, but a minute is a good compromise. Since this is web-based, it works, and it's easy to use as well.
+Every callback carries `Webcron-Id` (job id) and `Webcron-Timestamp` (unix seconds). With `CALLBACK_SIGNING_SECRET` set it also carries `Webcron-Signature: v1=<hex>`, an HMAC-SHA256 of `` `${timestamp}.${rawBody}` ``:
+
+```ts
+import { createHmac, timingSafeEqual } from "crypto";
+
+function isFromWebcron(rawBody: string, headers: Record<string, string>, secret: string) {
+  const timestamp = headers["webcron-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // replay window
+  const expected = `v1=${createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex")}`;
+  const received = headers["webcron-signature"] ?? "";
+  return received.length === expected.length && timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+}
+```
+
+## How It Works
+
+- A single in-process scheduler checks for due jobs every `SCHEDULER_TICK_MS` and POSTs each job's payload to its callback.
+- Callbacks to loopback, private, link-local (e.g. cloud metadata) and other non-public addresses are rejected at creation (`422`) and re-checked before every run, unless `ALLOW_PRIVATE_CALLBACKS=true`. Redirects are never followed.
+- A callback succeeds on any `2xx`. Anything else, a network error or a timeout marks the job as failed; failed jobs wait for a manual retry and are discarded after `FAILED_JOB_TTL_HOURS`.
+- Finished jobs (one-time, or recurring jobs that hit their `limit`) are removed.
+- Jobs are persisted in SQLite (`DATABASE_PATH`) and resume after a restart. A job interrupted mid-callback runs again, so delivery is at-least-once; a recurring job that missed runs while down fires once, then resumes its interval.
+
+## Contributing
+
+1. Fork and clone the repo
+2. Install dependencies
+3. Add tests for new features
+4. Open a pull request
+
+## License
+
+MIT
