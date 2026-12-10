@@ -19,6 +19,8 @@ import { rateLimitConfig } from "../config/rateLimit";
 import { registerRoutes } from "../start/routes";
 
 import { Scheduler } from "../core/scheduler";
+import { SqliteJobStore } from "../core/store";
+import { databaseConfig } from "../config/database";
 import { JobService } from "../services/job.service";
 import { HealthService } from "../services/health.service";
 import { CallbackService } from "../services/callback.service";
@@ -27,7 +29,7 @@ import { JobController } from "../controllers/job.controller";
 import { HealthController } from "../controllers/health.controller";
 import { CallbackController } from "../controllers/callback.controller";
 
-container.factory("scheduler", () => new Scheduler());
+container.factory("scheduler", () => new Scheduler(new SqliteJobStore(databaseConfig.path)));
 container.factory("jobService", () => new JobService(container.resolve("scheduler")));
 container.factory("healthService", () => new HealthService());
 container.factory("callbackService", () => new CallbackService());

@@ -11,3 +11,8 @@ services:
       PORT: 3333
     ports:
       - "3333:3333"
+    volumes:
+      - webcron-data:/app/data
+
+volumes:
+  webcron-data:

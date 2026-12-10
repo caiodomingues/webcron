@@ -9,6 +9,20 @@ export interface IJob {
 
 export type JobStatus = "scheduled" | "running" | "failed";
 
+export interface JobRecord {
+  id: string;
+  callback: string;
+  payload?: string;
+  recurrency: number;
+  limit: number;
+  status: JobStatus;
+  scheduled: number;
+  failed: number;
+  previousCall: string | null;
+  nextCall: string;
+  lastError: string | null;
+}
+
 export class Job {
   public readonly id: string;
   public readonly callback: string;
@@ -32,6 +46,31 @@ export class Job {
     if (payload !== undefined) {
       this.payload = typeof payload === "string" ? payload : JSON.stringify(payload);
     }
+  }
+
+  static fromRecord(record: JobRecord): Job {
+    const job = Object.create(Job.prototype) as Job;
+    Object.assign(job, record, {
+      previousCall: record.previousCall ? new Date(record.previousCall) : null,
+      nextCall: new Date(record.nextCall),
+    });
+    return job;
+  }
+
+  toJSON(): JobRecord {
+    return {
+      id: this.id,
+      callback: this.callback,
+      payload: this.payload,
+      recurrency: this.recurrency,
+      limit: this.limit,
+      status: this.status,
+      scheduled: this.scheduled,
+      failed: this.failed,
+      previousCall: this.previousCall?.toISOString() ?? null,
+      nextCall: this.nextCall.toISOString(),
+      lastError: this.lastError,
+    };
   }
 
   isDue(now: number): boolean {

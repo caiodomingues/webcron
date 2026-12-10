@@ -1,4 +1,5 @@
 import { Job } from "../models/job";
+import { JobStore } from "./store";
 import { schedulerConfig } from "../config/scheduler";
 import logger from "../utils/log";
 
@@ -18,10 +19,16 @@ export class Scheduler {
   private readonly callbackTimeoutMs: number;
   private readonly failedTtlMs: number;
 
-  constructor(options: SchedulerOptions = {}) {
+  constructor(
+    private readonly store: JobStore,
+    options: SchedulerOptions = {}
+  ) {
     this.tickMs = options.tickMs ?? schedulerConfig.tickMs;
     this.callbackTimeoutMs = options.callbackTimeoutMs ?? schedulerConfig.callbackTimeoutMs;
     this.failedTtlMs = options.failedTtlMs ?? schedulerConfig.failedTtlMs;
+    // "running" is never persisted, so a job interrupted mid-callback reloads as scheduled
+    // and runs again: delivery is at-least-once.
+    for (const job of store.load()) this.jobs.set(job.id, job);
   }
 
   start(): void {
@@ -37,10 +44,12 @@ export class Scheduler {
       this.timer = null;
     }
     await Promise.allSettled(this.inFlight);
+    this.store.close();
   }
 
   add(job: Job): Job {
     this.jobs.set(job.id, job);
+    this.store.save(job);
     logger.info({ jobId: job.id, nextCall: job.nextCall }, "Job scheduled");
     if (this.timer) this.tick();
     return job;
@@ -51,6 +60,7 @@ export class Scheduler {
   }
 
   remove(id: string): boolean {
+    this.store.delete(id);
     return this.jobs.delete(id);
   }
 
@@ -59,6 +69,7 @@ export class Scheduler {
     if (!job) return "not_found";
     if (job.status !== "failed") return "not_failed";
     job.reschedule(Date.now());
+    this.store.save(job);
     if (this.timer) this.tick();
     return "retried";
   }
@@ -76,7 +87,7 @@ export class Scheduler {
         job.previousCall &&
         now - job.previousCall.getTime() > this.failedTtlMs
       ) {
-        this.jobs.delete(job.id);
+        this.remove(job.id);
         logger.info({ jobId: job.id }, "Failed job expired without retry, discarded");
       }
     }
@@ -106,14 +117,21 @@ export class Scheduler {
             ? err.message
             : String(err);
       job.recordFailure(Date.now(), message);
+      this.persistIfTracked(job);
       logger.warn({ jobId: job.id, err: message }, "Job failed, awaiting manual retry");
       return;
     }
 
-    const runsAgain = job.recordSuccess(Date.now());
-    if (!runsAgain && this.jobs.get(job.id) === job) {
-      this.jobs.delete(job.id);
+    if (job.recordSuccess(Date.now())) {
+      this.persistIfTracked(job);
+    } else if (this.jobs.get(job.id) === job) {
+      this.remove(job.id);
       logger.info({ jobId: job.id, runs: job.scheduled }, "Job finished");
     }
+  }
+
+  /** A job deleted while its callback was in flight must not be written back. */
+  private persistIfTracked(job: Job): void {
+    if (this.jobs.get(job.id) === job) this.store.save(job);
   }
 }

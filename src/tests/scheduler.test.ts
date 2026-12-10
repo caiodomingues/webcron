@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
 import { Scheduler } from "../core/scheduler";
+import { SqliteJobStore } from "../core/store";
 import { Job } from "../models/job";
 import { CallbackSink, startCallbackSink, wait, waitFor } from "./helpers";
 
@@ -9,7 +13,10 @@ describe("Scheduler", () => {
 
   beforeEach(async () => {
     sink = await startCallbackSink();
-    scheduler = new Scheduler({ tickMs: 20, callbackTimeoutMs: 200 });
+    scheduler = new Scheduler(new SqliteJobStore(":memory:"), {
+      tickMs: 20,
+      callbackTimeoutMs: 200,
+    });
     scheduler.start();
   });
 
@@ -76,5 +83,54 @@ describe("Scheduler", () => {
     await waitFor(() => job.status === "failed");
     scheduler.tick(Date.now() + 25 * 60 * 60 * 1000);
     expect(scheduler.get(job.id)).toBeUndefined();
+  });
+});
+
+describe("Scheduler persistence", () => {
+  let dir: string;
+  let sink: CallbackSink;
+  const open = () => new Scheduler(new SqliteJobStore(join(dir, "jobs.db")), { tickMs: 20 });
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "webcron-"));
+    sink = await startCallbackSink();
+  });
+
+  afterEach(async () => {
+    await sink.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reloads pending jobs after a restart and keeps running them", async () => {
+    const first = open();
+    const job = first.add(new Job({ callback: sink.url, recurrency: 1, limit: 2, payload: "x" }));
+    await first.stop();
+
+    const second = open();
+    expect(second.get(job.id)?.toJSON()).toEqual(job.toJSON());
+    second.start();
+    await waitFor(() => !second.get(job.id), 4000);
+    await second.stop();
+    expect(sink.hits).toEqual(["x", "x"]);
+    const third = open();
+    expect(third.size()).toBe(0);
+    await third.stop();
+  }, 8000);
+
+  it("persists failures and deletions", async () => {
+    sink.setStatus(503);
+    const first = open();
+    first.start();
+    const failed = first.add(new Job({ callback: sink.url }));
+    const removed = first.add(new Job({ callback: sink.url, recurrency: 60 }));
+    await waitFor(() => failed.status === "failed");
+    first.remove(removed.id);
+    await first.stop();
+
+    const second = open();
+    expect(second.get(removed.id)).toBeUndefined();
+    expect(second.get(failed.id)).toMatchObject({ status: "failed", failed: 1 });
+    expect(second.get(failed.id)?.lastError).toContain("503");
+    await second.stop();
   });
 });

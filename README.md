@@ -29,6 +29,7 @@ Copy `.env.example` to `.env` to override defaults; Compose loads it automatical
 | `SCHEDULER_TICK_MS` | `250` | How often due jobs are checked |
 | `CALLBACK_TIMEOUT_MS` | `10000` | A callback slower than this counts as a failure |
 | `FAILED_JOB_TTL_HOURS` | `24` | Failed jobs not retried within this window are discarded |
+| `DATABASE_PATH` | `data/webcron.db` (`/app/data/webcron.db` in Docker, on the `webcron-data` volume) | SQLite file |
 | `LOG_LEVEL` | `info` | Pino log level |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `900000` / `100` | API rate limit |
 
@@ -85,7 +86,7 @@ POST `/callback` — Logs the payload to the console (for testing)
 - A single in-process scheduler checks for due jobs every `SCHEDULER_TICK_MS` and POSTs each job's payload to its callback.
 - A callback succeeds on any `2xx`. Anything else, a network error or a timeout marks the job as failed; failed jobs wait for a manual retry and are discarded after `FAILED_JOB_TTL_HOURS`.
 - Finished jobs (one-time, or recurring jobs that hit their `limit`) are removed.
-- Jobs live in memory: they don't survive a restart.
+- Jobs are persisted in SQLite (`DATABASE_PATH`) and resume after a restart. A job interrupted mid-callback runs again, so delivery is at-least-once; a recurring job that missed runs while down fires once, then resumes its interval.
 
 ## Contributing
 
