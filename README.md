@@ -25,6 +25,7 @@ Copy `.env.example` to `.env` to override defaults; Compose loads it automatical
 
 | Variable | Default | Description |
 |---|---|---|
+| `API_KEYS` | _(unset: API is open)_ | Comma-separated keys; job routes then require `Authorization: Bearer <key>` |
 | `PORT` | `3000` (`3333` in Docker) | HTTP port |
 | `SCHEDULER_TICK_MS` | `250` | How often due jobs are checked |
 | `CALLBACK_TIMEOUT_MS` | `10000` | A callback slower than this counts as a failure |
@@ -46,6 +47,8 @@ bun run typecheck && bun run lint
 ```
 
 ## API Usage
+
+When `API_KEYS` is set, every job route requires `Authorization: Bearer <key>` (`401` otherwise). `/health` and `/callback` stay open.
 
 ### Create a Job
 
