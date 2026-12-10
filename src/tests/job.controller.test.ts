@@ -114,6 +114,8 @@ describe("Job API", () => {
     const res = await supertest(app).get("/").set("Authorization", "Bearer second-key");
     expect(res.status).toBe(200);
     expect((await supertest(app).get("/health")).status).toBe(200);
-    expect((await supertest(app).post("/callback").send({ callback })).status).toBe(200);
+    const echo = await supertest(app).post("/callback").send({ hello: "world!" });
+    expect(echo.status).toBe(200);
+    expect(echo.body.body).toEqual({ hello: "world!" });
   });
 });

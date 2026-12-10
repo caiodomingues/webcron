@@ -67,6 +67,8 @@ POST `/` with JSON body:
 }
 ```
 
+> The example targets WebCron's own `/callback` test endpoint, which is a private address: run with `ALLOW_PRIVATE_CALLBACKS=true` to try it locally.
+
 - `callback`: `http(s)` URL to POST when the job runs
 - `recurrency`: Interval in seconds. Recurring jobs first run one interval after creation.
 - `cron`: Cron expression instead of `recurrency`, e.g. `"0 9 * * 1"` (5 fields, or 6 with seconds first)
@@ -96,7 +98,7 @@ DELETE `/{jobId}` — `204` on success, `404` if unknown.
 
 ### Test Callback
 
-POST `/callback` — Logs the payload to the console (for testing)
+POST `/callback` — Accepts any JSON body, logs it and echoes it back (for testing)
 
 ### Verifying Callbacks
 
