@@ -6,5 +6,6 @@ const int = (value: string | undefined, fallback: number) => {
 export const schedulerConfig = {
   tickMs: int(process.env.SCHEDULER_TICK_MS, 250),
   callbackTimeoutMs: int(process.env.CALLBACK_TIMEOUT_MS, 10_000),
+  allowPrivateCallbacks: process.env.ALLOW_PRIVATE_CALLBACKS === "true",
   failedTtlMs: int(process.env.FAILED_JOB_TTL_HOURS, 24) * 60 * 60 * 1000,
 };

@@ -78,6 +78,27 @@ describe("Scheduler", () => {
     expect(job.lastError).toBe("Callback timed out after 200ms");
   });
 
+  it("does not follow redirects", async () => {
+    sink.setStatus(302);
+    const job = scheduler.add(new Job({ callback: sink.url }));
+    await waitFor(() => job.status === "failed");
+    expect(job.lastError).toContain("302");
+    expect(sink.hits).toHaveLength(1);
+  });
+
+  it("refuses to call private addresses unless allowed", async () => {
+    const guarded = new Scheduler(new SqliteJobStore(":memory:"), {
+      tickMs: 20,
+      allowPrivateCallbacks: false,
+    });
+    guarded.start();
+    const job = guarded.add(new Job({ callback: sink.url }));
+    await waitFor(() => job.status === "failed");
+    await guarded.stop();
+    expect(job.lastError).toMatch(/non-public address 127\.0\.0\.1/);
+    expect(sink.hits).toHaveLength(0);
+  });
+
   it("only retries failed jobs", () => {
     const job = scheduler.add(new Job({ callback: sink.url, recurrency: 60 }));
     expect(scheduler.retry(job.id)).toBe("not_failed");

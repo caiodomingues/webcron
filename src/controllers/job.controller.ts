@@ -7,8 +7,8 @@ import { JobListQuery } from "./schemas/job.schema";
 export class JobController {
   constructor(private jobService: JobService) {}
 
-  createJob(req: Request, res: Response): void {
-    const job = this.jobService.addJob(req.body as IJob);
+  async createJob(req: Request, res: Response): Promise<void> {
+    const job = await this.jobService.addJob(req.body as IJob);
     res.status(200).send({ message: "Job added successfully", job });
   }
 

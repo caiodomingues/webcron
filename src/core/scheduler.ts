@@ -1,5 +1,6 @@
 import { Job, JobStatus } from "../models/job";
 import { JobStore } from "./store";
+import { assertPublicCallback } from "./callbackGuard";
 import { schedulerConfig } from "../config/scheduler";
 import logger from "../utils/log";
 
@@ -7,6 +8,7 @@ export interface SchedulerOptions {
   tickMs?: number;
   callbackTimeoutMs?: number;
   failedTtlMs?: number;
+  allowPrivateCallbacks?: boolean;
 }
 
 export type RetryResult = "retried" | "not_found" | "not_failed";
@@ -18,6 +20,7 @@ export class Scheduler {
   private readonly tickMs: number;
   private readonly callbackTimeoutMs: number;
   private readonly failedTtlMs: number;
+  private readonly allowPrivateCallbacks: boolean;
 
   constructor(
     private readonly store: JobStore,
@@ -26,6 +29,8 @@ export class Scheduler {
     this.tickMs = options.tickMs ?? schedulerConfig.tickMs;
     this.callbackTimeoutMs = options.callbackTimeoutMs ?? schedulerConfig.callbackTimeoutMs;
     this.failedTtlMs = options.failedTtlMs ?? schedulerConfig.failedTtlMs;
+    this.allowPrivateCallbacks =
+      options.allowPrivateCallbacks ?? schedulerConfig.allowPrivateCallbacks;
     // "running" is never persisted, so a job interrupted mid-callback reloads as scheduled
     // and runs again: delivery is at-least-once.
     for (const job of store.load()) this.jobs.set(job.id, job);
@@ -106,10 +111,13 @@ export class Scheduler {
   private async execute(job: Job): Promise<void> {
     job.status = "running";
     try {
+      if (!this.allowPrivateCallbacks) await assertPublicCallback(job.callback);
       const response = await fetch(job.callback, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: job.payload ?? "{}",
+        // A followed redirect could land on an address the guard never checked.
+        redirect: "manual",
         signal: AbortSignal.timeout(this.callbackTimeoutMs),
       });
       await response.body?.cancel();

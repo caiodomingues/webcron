@@ -21,6 +21,7 @@ import { registerRoutes } from "../start/routes";
 import { Scheduler } from "../core/scheduler";
 import { SqliteJobStore } from "../core/store";
 import { databaseConfig } from "../config/database";
+import { schedulerConfig } from "../config/scheduler";
 import { JobService } from "../services/job.service";
 import { HealthService } from "../services/health.service";
 import { CallbackService } from "../services/callback.service";
@@ -30,7 +31,13 @@ import { HealthController } from "../controllers/health.controller";
 import { CallbackController } from "../controllers/callback.controller";
 
 container.factory("scheduler", () => new Scheduler(new SqliteJobStore(databaseConfig.path)));
-container.factory("jobService", () => new JobService(container.resolve("scheduler")));
+container.factory(
+  "jobService",
+  () =>
+    new JobService(container.resolve("scheduler"), {
+      allowPrivateCallbacks: schedulerConfig.allowPrivateCallbacks,
+    })
+);
 container.factory("healthService", () => new HealthService());
 container.factory("callbackService", () => new CallbackService());
 container.factory("jobController", () => new JobController(container.resolve("jobService")));

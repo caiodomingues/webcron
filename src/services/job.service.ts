@@ -1,10 +1,23 @@
 import { Job, IJob, JobStatus } from "../models/job";
 import { Scheduler, RetryResult } from "../core/scheduler";
+import { assertPublicCallback, BlockedCallbackError } from "../core/callbackGuard";
+import { AppError } from "../errors/AppError";
 
 export class JobService {
-  constructor(private scheduler: Scheduler) {}
+  constructor(
+    private scheduler: Scheduler,
+    private options: { allowPrivateCallbacks: boolean }
+  ) {}
 
-  addJob(jobData: IJob): Job {
+  async addJob(jobData: IJob): Promise<Job> {
+    if (!this.options.allowPrivateCallbacks) {
+      try {
+        await assertPublicCallback(jobData.callback);
+      } catch (err) {
+        if (err instanceof BlockedCallbackError) throw new AppError(err.message, 422);
+        throw err;
+      }
+    }
     return this.scheduler.add(new Job(jobData));
   }
 
