@@ -4,6 +4,7 @@ import { AddressInfo } from "net";
 export interface CallbackSink {
   url: string;
   hits: string[];
+  headers: http.IncomingHttpHeaders[];
   setStatus(status: number): void;
   setDelayMs(ms: number): void;
   close(): Promise<void>;
@@ -11,6 +12,7 @@ export interface CallbackSink {
 
 export function startCallbackSink(): Promise<CallbackSink> {
   const hits: string[] = [];
+  const headers: http.IncomingHttpHeaders[] = [];
   let status = 200;
   let delayMs = 0;
   const server = http.createServer((req, res) => {
@@ -18,6 +20,7 @@ export function startCallbackSink(): Promise<CallbackSink> {
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       hits.push(body);
+      headers.push(req.headers);
       setTimeout(() => res.writeHead(status).end(), delayMs);
     });
   });
@@ -27,6 +30,7 @@ export function startCallbackSink(): Promise<CallbackSink> {
       resolve({
         url: `http://127.0.0.1:${port}/hook`,
         hits,
+        headers,
         setStatus: (s) => (status = s),
         setDelayMs: (ms) => (delayMs = ms),
         close: () =>

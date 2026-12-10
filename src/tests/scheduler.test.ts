@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createHmac } from "crypto";
 import { mkdtempSync, rmSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -76,6 +77,34 @@ describe("Scheduler", () => {
     const job = scheduler.add(new Job({ callback: sink.url }));
     await waitFor(() => job.status === "failed");
     expect(job.lastError).toBe("Callback timed out after 200ms");
+  });
+
+  it("identifies callbacks and omits the signature without a secret", async () => {
+    const job = scheduler.add(new Job({ callback: sink.url }));
+    await waitFor(() => sink.hits.length === 1);
+    expect(sink.headers[0]["webcron-id"]).toBe(job.id);
+    expect(sink.headers[0]["webcron-timestamp"]).toMatch(/^\d+$/);
+    expect(sink.headers[0]["webcron-signature"]).toBeUndefined();
+  });
+
+  it("signs callbacks with HMAC-SHA256 over timestamp and body", async () => {
+    const signed = new Scheduler(new SqliteJobStore(":memory:"), {
+      tickMs: 20,
+      signingSecret: "s3cret",
+    });
+    signed.start();
+    signed.add(new Job({ callback: sink.url, payload: { amount: 10 } }));
+    await waitFor(() => sink.hits.length === 1);
+    await signed.stop();
+
+    const headers = sink.headers[0];
+    const timestamp = headers["webcron-timestamp"] as string;
+    const expected = createHmac("sha256", "s3cret")
+      .update(`${timestamp}.${sink.hits[0]}`)
+      .digest("hex");
+    expect(sink.hits[0]).toBe('{"amount":10}');
+    expect(headers["webcron-signature"]).toBe(`v1=${expected}`);
+    expect(Math.abs(Number(timestamp) - Date.now() / 1000)).toBeLessThan(5);
   });
 
   it("does not follow redirects", async () => {

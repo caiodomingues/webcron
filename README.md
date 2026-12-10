@@ -32,6 +32,7 @@ Copy `.env.example` to `.env` to override defaults; Compose loads it automatical
 | `FAILED_JOB_TTL_HOURS` | `24` | Failed jobs not retried within this window are discarded |
 | `DATABASE_PATH` | `data/webcron.db` (`/app/data/webcron.db` in Docker, on the `webcron-data` volume) | SQLite file |
 | `ALLOW_PRIVATE_CALLBACKS` | `false` | Allow callbacks to loopback/private/link-local addresses (needed for the local `/callback` test endpoint) |
+| `CALLBACK_SIGNING_SECRET` | _(unset)_ | Signs every callback (see below) |
 | `LOG_LEVEL` | `info` | Pino log level |
 | `RATE_LIMIT_WINDOW_MS` / `RATE_LIMIT_MAX` | `900000` / `100` | API rate limit |
 
@@ -96,6 +97,22 @@ DELETE `/{jobId}` — `204` on success, `404` if unknown.
 ### Test Callback
 
 POST `/callback` — Logs the payload to the console (for testing)
+
+### Verifying Callbacks
+
+Every callback carries `Webcron-Id` (job id) and `Webcron-Timestamp` (unix seconds). With `CALLBACK_SIGNING_SECRET` set it also carries `Webcron-Signature: v1=<hex>`, an HMAC-SHA256 of `` `${timestamp}.${rawBody}` ``:
+
+```ts
+import { createHmac, timingSafeEqual } from "crypto";
+
+function isFromWebcron(rawBody: string, headers: Record<string, string>, secret: string) {
+  const timestamp = headers["webcron-timestamp"];
+  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false; // replay window
+  const expected = `v1=${createHmac("sha256", secret).update(`${timestamp}.${rawBody}`).digest("hex")}`;
+  const received = headers["webcron-signature"] ?? "";
+  return received.length === expected.length && timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+}
+```
 
 ## How It Works
 
